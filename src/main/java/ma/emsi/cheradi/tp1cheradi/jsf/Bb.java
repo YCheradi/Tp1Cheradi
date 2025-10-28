@@ -12,6 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// ✅ Imports LLM
+import ma.emsi.cheradi.tp1cheradi.llm.JsonUtilPourGemini;
+import ma.emsi.cheradi.tp1cheradi.llm.LlmInteraction;
+
 @Named
 @ViewScoped
 public class Bb implements Serializable {
@@ -29,10 +33,14 @@ public class Bb implements Serializable {
     @Inject
     private FacesContext facesContext;
 
-    /** ✅ Ajouts pour le panel debug */
+    /** ✅ Injection de l’utilitaire JSON/LLM (Gemini) */
+    @Inject
+    private JsonUtilPourGemini jsonUtil;
+
+    /** ✅ Champs pour le panel debug */
     private String texteRequeteJson;   // JSON envoyé
     private String texteReponseJson;   // JSON retourné
-    private boolean debug = true;      // pour rendered="#{bb.debug}" dans la page (mets false en prod)
+    private boolean debug = true;      // rendered="#{bb.debug}" (mets false en prod)
 
     public Bb() {}
 
@@ -50,7 +58,6 @@ public class Bb implements Serializable {
     public String getConversation() { return conversation.toString(); }
     public void setConversation(String conversation) { this.conversation = new StringBuilder(conversation); }
 
-    /** ✅ Getters/Setters requis par le XHTML */
     public String getTexteRequeteJson() { return texteRequeteJson; }
     public void setTexteRequeteJson(String texteRequeteJson) { this.texteRequeteJson = texteRequeteJson; }
 
@@ -65,6 +72,7 @@ public class Bb implements Serializable {
         this.setDebug(!isDebug());
     }
 
+    /** ✅ Envoyer la question en utilisant l’API Gemini via JsonUtilPourGemini */
     public String envoyer() {
         if (question == null || question.isBlank()) {
             FacesMessage message = new FacesMessage(FacesMessage.SEVERITY_ERROR,
@@ -73,31 +81,42 @@ public class Bb implements Serializable {
             return null;
         }
 
-        // ✅ Simule le "JSON envoyé" (coté requête)
-        this.texteRequeteJson = "{\n" +
-                "  \"roleSysteme\": " + quote(roleSysteme) + ",\n" +
-                "  \"question\": " + quote(question) + "\n" +
-                "}";
+        try {
+            // Première requête : on fige le rôle système et on l’envoie à l’utilitaire
+            if (this.conversation.isEmpty()) {
+                this.roleSystemeChangeable = false;
+            }
+            jsonUtil.setSystemRole(this.roleSysteme);
 
-        // Construction de la "réponse" actuelle
-        this.reponse = "||";
-        if (this.conversation.isEmpty()) {
-            this.reponse += roleSysteme.toUpperCase(Locale.FRENCH) + "\n";
-            this.roleSystemeChangeable = false;
+            // Appel LLM
+            LlmInteraction interaction = jsonUtil.envoyerRequete(question);
+
+            // ✅ Met à jour la réponse affichée et les JSON pour le panel debug
+            this.reponse = interaction.reponseExtraite();
+            this.texteRequeteJson = interaction.questionJson();
+            this.texteReponseJson = interaction.reponseJson();
+
+            // Historiser la conversation
+            afficherConversation();
+
+        } catch (Exception e) {
+            FacesMessage message =
+                    new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                            "Problème de connexion avec l'API du LLM",
+                            "Problème de connexion avec l'API du LLM : " + e.getMessage());
+            facesContext.addMessage(null, message);
         }
-        this.reponse += question.toLowerCase(Locale.FRENCH) + "||";
 
-        // ✅ Simule le "JSON retourné" (coté réponse)
-        this.texteReponseJson = "{\n" +
-                "  \"reponse\": " + quote(this.reponse) + ",\n" +
-                "  \"statut\": \"OK\"\n" +
-                "}";
-
-        afficherConversation();
-        return null;
+        return null; // rester sur la même page
     }
 
     private void afficherConversation() {
+        // Optionnel : inclure le rôle en tête lors du tout premier échange
+        if (this.conversation.isEmpty() && this.roleSysteme != null && !this.roleSysteme.isBlank()) {
+            this.conversation.append("== Rôle système :\n")
+                    .append(roleSysteme.toUpperCase(Locale.FRENCH))
+                    .append("\n");
+        }
         this.conversation.append("== User:\n").append(question)
                 .append("\n== Serveur:\n").append(reponse).append("\n");
     }
@@ -127,12 +146,6 @@ public class Bb implements Serializable {
             this.listeRolesSysteme.add(new SelectItem(role, "Guide touristique"));
         }
         return this.listeRolesSysteme;
-    }
-
-    /** ✅ Petite aide utilitaire pour échapper les guillemets dans le JSON */
-    private static String quote(String s) {
-        if (s == null) return "null";
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     /** Nouveau chat : termine la portée view */
