@@ -144,6 +144,13 @@ public class Bb implements Serializable {
                     are you tell them the average price of a meal.
                     """;
             this.listeRolesSysteme.add(new SelectItem(role, "Guide touristique"));
+            // 🌟 Nouveau rôle Bonus
+            role = """
+            You are a poetic mentor who answers every question with both wisdom and beauty.
+            Your tone is kind, inspiring, and metaphorical.
+            You mix practical advice with soft, poetic imagery to touch the reader’s emotions.
+            """;
+            this.listeRolesSysteme.add(new SelectItem(role, "Poète Conseiller"));
         }
         return this.listeRolesSysteme;
     }
